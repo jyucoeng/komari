@@ -607,8 +607,18 @@ CADDYEOF
 if [ -n "${UUID:-}" ] && [ "${UUID}" != "0" ]; then
     cat >> "$CADDYFILE" << CADDYEOF
     handle /${UUID} {
-        rewrite * /list.log
-        file_server { root /tmp }
+        @core_xray query core=xray
+        @core_singbox query core=singbox
+        @core_other not {
+            query core=xray
+            query core=singbox
+        }
+        rewrite @core_xray /list-xray.log
+        rewrite @core_singbox /list-singbox.log
+        rewrite @core_other /list.log
+        file_server {
+            root /tmp
+        }
     }
     handle /vls* {
         reverse_proxy 127.0.0.1:${XRAY_VLESS_PORT}
@@ -665,7 +675,7 @@ XRAYEOF
     info "xray.json generated at ${XRAY_CONF}"
     if [ -x "/opt/komari/scripts/sub_link.sh" ]; then
         info "Generating subscription links..."
-        export UUID CADDY_PROXY_PORT ARGO_DOMAIN CF_IP="${CF_IP:-ip.sb}" SUB_HOST SUB_SNI SUB_NAME="${SUB_NAME:-komari}"
+        export UUID CADDY_PROXY_PORT ARGO_DOMAIN CF_IP="${CF_IP:-ip.sb}" SUB_HOST SUB_SNI SUB_NAME="${SUB_NAME:-komari}" FP="${FP:-chrome}" VMESS_SECURITY="${VMESS_SECURITY:-aes-128-gcm}" WS_ED="${WS_ED:-}" XRAY_WS_ED="${XRAY_WS_ED:-2048}" SINGBOX_WS_ED="${SINGBOX_WS_ED:-}"
         bash "/opt/komari/scripts/sub_link.sh" || hint "Subscription link generation failed."
     fi
 else
@@ -824,6 +834,13 @@ CF_IP=ip.sb
 SUB_HOST=
 SUB_SNI=
 SUB_NAME=komari
+
+# Node params (blank = defaults: uTLS fingerprint chrome, VMESS security aes-128-gcm, no early-data)
+FP=
+VMESS_SECURITY=
+WS_ED=
+XRAY_WS_ED=
+SINGBOX_WS_ED=
 
 # Komari listen address
 KOMARI_LISTEN_ADDR=0.0.0.0:25774
@@ -1017,6 +1034,11 @@ export CF_IP="${CF_IP:-ip.sb}"
 export SUB_HOST="${SUB_HOST:-${ARGO_DOMAIN:-}}"
 export SUB_SNI="${SUB_SNI:-${ARGO_DOMAIN:-}}"
 export SUB_NAME="${SUB_NAME:-komari}"
+export FP="${FP:-chrome}"
+export VMESS_SECURITY="${VMESS_SECURITY:-aes-128-gcm}"
+export WS_ED="${WS_ED:-}"
+export XRAY_WS_ED="${XRAY_WS_ED:-2048}"
+export SINGBOX_WS_ED="${SINGBOX_WS_ED:-}"
 export CADDY_PROXY_PORT="${CADDY_PROXY_PORT:-8001}"
 export XRAY_VLESS_PORT="${XRAY_VLESS_PORT:-8002}"
 export XRAY_VMESS_PORT="${XRAY_VMESS_PORT:-8003}"
@@ -1174,7 +1196,7 @@ case "${1:-help}" in
             set -o allexport
             . "${CONF_DIR}/.env"
             set +o allexport
-            export UUID CADDY_PROXY_PORT ARGO_DOMAIN CF_IP SUB_HOST SUB_SNI SUB_NAME
+            export UUID CADDY_PROXY_PORT ARGO_DOMAIN CF_IP SUB_HOST SUB_SNI SUB_NAME FP VMESS_SECURITY WS_ED XRAY_WS_ED SINGBOX_WS_ED
         fi
         sudo bash "${SCRIPT_DIR}/sub_link.sh" ;;
     edit-config|env)
